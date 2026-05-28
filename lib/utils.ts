@@ -9,6 +9,28 @@ export function formatNumber(value: number, decimals: number = 2): string {
   return value.toFixed(decimals)
 }
 
+/** Fixed period for CAGR and mean share % in comparison table */
+export const METRIC_YEARS = [2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033] as const
+export const METRIC_START_YEAR = 2026
+export const METRIC_END_YEAR = 2033
+
+export function meanOverYears(
+  timeSeries: Record<number, number>,
+  years: readonly number[] = METRIC_YEARS
+): number {
+  if (years.length === 0) return 0
+  const sum = years.reduce((acc, year) => acc + (timeSeries[year] || 0), 0)
+  return sum / years.length
+}
+
+export function calculateCAGR2026To2033(timeSeries: Record<number, number>): number {
+  const startVal = timeSeries[METRIC_START_YEAR] || 0
+  const endVal = timeSeries[METRIC_END_YEAR] || 0
+  const numYears = METRIC_END_YEAR - METRIC_START_YEAR
+  if (startVal <= 0 || endVal <= 0 || numYears <= 0) return 0
+  return (Math.pow(endVal / startVal, 1 / numYears) - 1) * 100
+}
+
 export function formatCurrency(value: number, currency: string = 'USD', unit: string = 'Mn'): string {
   return `${currency} ${value.toFixed(2)} ${unit}`
 }

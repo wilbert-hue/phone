@@ -3,11 +3,55 @@
 import { useMemo, useState } from 'react'
 import { useDashboardStore } from '@/lib/store'
 import { filterData } from '@/lib/data-processor'
+import type { DataRecord } from '@/lib/types'
+import {
+  METRIC_YEARS,
+  METRIC_END_YEAR,
+  METRIC_START_YEAR,
+  calculateCAGR2026To2033,
+  meanOverYears,
+} from '@/lib/utils'
 import { ArrowUp, ArrowDown, Download } from 'lucide-react'
 
 interface ComparisonTableProps {
   title?: string
   height?: number
+}
+
+/** Mean market total per geography + segment type (sum peers, then average years 2026–2033) */
+function buildGeographyTotalMeans(
+  records: DataRecord[],
+  aggregationLevel: number | null | undefined
+): Map<string, number> {
+  const totals = new Map<string, number>()
+  const groups = new Map<string, DataRecord[]>()
+
+  records.forEach((record) => {
+    if (
+      aggregationLevel != null &&
+      record.aggregation_level !== aggregationLevel
+    ) {
+      return
+    }
+    const key = `${record.geography}::${record.segment_type}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(record)
+  })
+
+  groups.forEach((groupRecords, key) => {
+    const yearTotals: Record<number, number> = {}
+    METRIC_YEARS.forEach((y) => {
+      yearTotals[y] = 0
+    })
+    groupRecords.forEach((record) => {
+      METRIC_YEARS.forEach((y) => {
+        yearTotals[y] += record.time_series[y] || 0
+      })
+    })
+    totals.set(key, meanOverYears(yearTotals))
+  })
+
+  return totals
 }
 
 export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
@@ -18,66 +62,78 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
   const tableData = useMemo(() => {
     if (!data) return []
 
-    // Get the appropriate dataset
-    const dataset = filters.dataType === 'value'
-      ? data.data.value.geography_segment_matrix
-      : data.data.volume.geography_segment_matrix
+    const dataset =
+      filters.dataType === 'value'
+        ? data.data.value.geography_segment_matrix
+        : data.data.volume.geography_segment_matrix
 
-    // Filter data
     const filtered = filterData(dataset, filters)
 
-    // Get the selected year (use base year or middle of range)
-    const year = filters.yearRange[0] + Math.floor((filters.yearRange[1] - filters.yearRange[0]) / 2)
+    const year =
+      filters.yearRange[0] +
+      Math.floor((filters.yearRange[1] - filters.yearRange[0]) / 2)
     const startYear = filters.yearRange[0]
     const endYear = filters.yearRange[1]
 
-    // Helper function to parse CAGR (handles string, number, or null)
-    const parseCAGR = (cagr: any): number => {
-      if (cagr === null || cagr === undefined) return 0
-      if (typeof cagr === 'number') return cagr
-      if (typeof cagr === 'string') {
-        // Extract number from string like "5.2%" or "5.2"
-        const cagrStr = cagr.replace('%', '').trim()
-        return parseFloat(cagrStr) || 0
-      }
-      return 0
-    }
+    const displayLevel = filtered[0]?.aggregation_level ?? 2
 
-    // Transform to table format
-    return filtered.map(record => ({
-      geography: record.geography,
-      segment: record.segment,
-      segmentType: record.segment_type,
-      currentValue: record.time_series[year] || 0,
-      startValue: record.time_series[startYear] || 0,
-      endValue: record.time_series[endYear] || 0,
-      growth: record.time_series[startYear] > 0 
-        ? (((record.time_series[endYear] || 0) - (record.time_series[startYear] || 0)) / record.time_series[startYear] * 100)
-        : 0,
-      cagr: parseCAGR(record.cagr),
-      marketShare: record.market_share || 0,
-      sparkline: Object.entries(record.time_series)
-        .filter(([y]) => parseInt(y) >= startYear && parseInt(y) <= endYear)
-        .sort(([a], [b]) => parseInt(a) - parseInt(b))
-        .map(([, value]) => value)
-    }))
+    // Denominator: per geography + segment type total (not pooled across geographies)
+    const peersForTotals = filterData(dataset, {
+      ...filters,
+      segments: [],
+      advancedSegments: [],
+    })
+    const geographyTotalMeans = buildGeographyTotalMeans(
+      peersForTotals,
+      displayLevel
+    )
+
+    return filtered.map((record) => {
+      const geoTypeKey = `${record.geography}::${record.segment_type}`
+      const segmentMean = meanOverYears(record.time_series)
+      const geographyTotalMean = geographyTotalMeans.get(geoTypeKey) || 0
+      const marketShare =
+        geographyTotalMean > 0 ? (segmentMean / geographyTotalMean) * 100 : 0
+
+      return {
+        geography: record.geography,
+        segment: record.segment,
+        segmentType: record.segment_type,
+        currentValue: record.time_series[year] || 0,
+        startValue: record.time_series[startYear] || 0,
+        endValue: record.time_series[endYear] || 0,
+        growth:
+          record.time_series[startYear] > 0
+            ? (((record.time_series[endYear] || 0) -
+                (record.time_series[startYear] || 0)) /
+                record.time_series[startYear]) *
+              100
+            : 0,
+        cagr: calculateCAGR2026To2033(record.time_series),
+        marketShare,
+        sparkline: Object.entries(record.time_series)
+          .filter(([y]) => parseInt(y) >= startYear && parseInt(y) <= endYear)
+          .sort(([a], [b]) => parseInt(a) - parseInt(b))
+          .map(([, value]) => value),
+      }
+    })
   }, [data, filters])
 
   const sortedData = useMemo(() => {
     const sorted = [...tableData].sort((a, b) => {
       const aValue = a[sortField as keyof typeof a]
       const bValue = b[sortField as keyof typeof b]
-      
+
       if (typeof aValue === 'string' && typeof bValue === 'string') {
-        return sortDirection === 'asc' 
+        return sortDirection === 'asc'
           ? aValue.localeCompare(bValue)
           : bValue.localeCompare(aValue)
       }
-      
+
       if (typeof aValue === 'number' && typeof bValue === 'number') {
         return sortDirection === 'asc' ? aValue - bValue : bValue - aValue
       }
-      
+
       return 0
     })
     return sorted
@@ -93,18 +149,26 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
   }
 
   const exportToCSV = () => {
-    const headers = ['Geography', 'Segment', 'Type', 'Current Value', 'Growth %', 'CAGR %', 'Market Share %']
-    const rows = sortedData.map(row => [
+    const headers = [
+      'Geography',
+      'Segment',
+      'Type',
+      'Current Value',
+      'Growth %',
+      'CAGR % (2026-2033)',
+      'Share % (mean 2026-2033)',
+    ]
+    const rows = sortedData.map((row) => [
       row.geography,
       row.segment,
       row.segmentType,
       row.currentValue.toFixed(2),
       row.growth.toFixed(2),
-      typeof row.cagr === 'number' ? row.cagr.toFixed(2) : '0.00',
-      row.marketShare.toFixed(2)
+      row.cagr.toFixed(2),
+      row.marketShare.toFixed(2),
     ])
-    
-    const csv = [headers, ...rows].map(row => row.join(',')).join('\n')
+
+    const csv = [headers, ...rows].map((row) => row.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -118,7 +182,7 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
     const max = Math.max(...values)
     const min = Math.min(...values)
     const range = max - min || 1
-    
+
     return (
       <div className="flex items-end h-8 gap-0.5">
         {values.map((value, i) => (
@@ -127,7 +191,7 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
             className="flex-1 bg-blue-400 min-w-[3px] rounded-t"
             style={{
               height: `${((value - min) / range) * 100}%`,
-              minHeight: '2px'
+              minHeight: '2px',
             }}
           />
         ))}
@@ -148,10 +212,13 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
     )
   }
 
-  const year = filters.yearRange[0] + Math.floor((filters.yearRange[1] - filters.yearRange[0]) / 2)
-  const valueUnit = filters.dataType === 'value' 
-    ? `${data.metadata.currency} ${data.metadata.value_unit}`
-    : data.metadata.volume_unit
+  const year =
+    filters.yearRange[0] +
+    Math.floor((filters.yearRange[1] - filters.yearRange[0]) / 2)
+  const valueUnit =
+    filters.dataType === 'value'
+      ? `${data.metadata.currency} ${data.metadata.value_unit}`
+      : data.metadata.volume_unit
 
   return (
     <div className="w-full min-w-0 overflow-hidden">
@@ -161,7 +228,8 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
             {title || 'Data Comparison Table'}
           </h3>
           <p className="text-sm text-black mt-1">
-            Year: {year} | Values in {valueUnit}
+            Year: {year} | Values in {valueUnit} | CAGR &amp; Share: mean{' '}
+            {METRIC_START_YEAR}–{METRIC_END_YEAR}
           </p>
         </div>
         <button
@@ -177,76 +245,94 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50 sticky top-0">
             <tr>
-              <th 
+              <th
                 className="px-4 py-3 text-left text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('geography')}
               >
                 <div className="flex items-center gap-1">
                   Geography
-                  {sortField === 'geography' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'geography' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
-              <th 
+              <th
                 className="px-4 py-3 text-left text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('segment')}
               >
                 <div className="flex items-center gap-1">
                   Segment
-                  {sortField === 'segment' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'segment' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
               <th className="px-4 py-3 text-left text-xs font-medium text-black uppercase tracking-wider">
                 Type
               </th>
-              <th 
+              <th
                 className="px-4 py-3 text-right text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('currentValue')}
               >
                 <div className="flex items-center justify-end gap-1">
                   Value
-                  {sortField === 'currentValue' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'currentValue' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
               <th className="px-4 py-3 text-center text-xs font-medium text-black uppercase tracking-wider">
                 Trend
               </th>
-              <th 
+              <th
                 className="px-4 py-3 text-right text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('growth')}
               >
                 <div className="flex items-center justify-end gap-1">
                   Growth %
-                  {sortField === 'growth' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'growth' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
-              <th 
+              <th
                 className="px-4 py-3 text-right text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('cagr')}
               >
                 <div className="flex items-center justify-end gap-1">
                   CAGR %
-                  {sortField === 'cagr' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'cagr' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
-              <th 
+              <th
                 className="px-4 py-3 text-right text-xs font-medium text-black uppercase tracking-wider cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('marketShare')}
               >
                 <div className="flex items-center justify-end gap-1">
                   Share %
-                  {sortField === 'marketShare' && (
-                    sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                  )}
+                  {sortField === 'marketShare' &&
+                    (sortDirection === 'asc' ? (
+                      <ArrowUp className="h-3 w-3" />
+                    ) : (
+                      <ArrowDown className="h-3 w-3" />
+                    ))}
                 </div>
               </th>
             </tr>
@@ -257,9 +343,7 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
                 <td className="px-4 py-3 text-sm font-medium text-black">
                   {row.geography}
                 </td>
-                <td className="px-4 py-3 text-sm text-black">
-                  {row.segment}
-                </td>
+                <td className="px-4 py-3 text-sm text-black">{row.segment}</td>
                 <td className="px-4 py-3 text-sm text-black">
                   {row.segmentType}
                 </td>
@@ -269,16 +353,23 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
                 <td className="px-4 py-3 w-24">
                   {renderSparkline(row.sparkline)}
                 </td>
-                <td className={`px-4 py-3 text-sm text-right font-medium ${
-                  row.growth > 0 ? 'text-green-600' : row.growth < 0 ? 'text-red-600' : 'text-black'
-                }`}>
-                  {row.growth > 0 && '+'}{row.growth.toFixed(1)}%
+                <td
+                  className={`px-4 py-3 text-sm text-right font-medium ${
+                    row.growth > 0
+                      ? 'text-green-600'
+                      : row.growth < 0
+                        ? 'text-red-600'
+                        : 'text-black'
+                  }`}
+                >
+                  {row.growth > 0 && '+'}
+                  {row.growth.toFixed(1)}%
                 </td>
                 <td className="px-4 py-3 text-sm text-right text-black">
-                  {typeof row.cagr === 'number' ? row.cagr.toFixed(1) : '0.0'}%
+                  {row.cagr.toFixed(1)}%
                 </td>
                 <td className="px-4 py-3 text-sm text-right text-black">
-                  {typeof row.marketShare === 'number' ? row.marketShare.toFixed(1) : '0.0'}%
+                  {row.marketShare.toFixed(1)}%
                 </td>
               </tr>
             ))}
@@ -287,7 +378,9 @@ export function ComparisonTable({ title, height = 600 }: ComparisonTableProps) {
       </div>
 
       <div className="mt-4 text-center text-sm text-black">
-        Showing {sortedData.length} records | {filters.yearRange[0]} - {filters.yearRange[1]}
+        Showing {sortedData.length} records | Value year range:{' '}
+        {filters.yearRange[0]} - {filters.yearRange[1]} | CAGR &amp; Share:{' '}
+        {METRIC_START_YEAR} - {METRIC_END_YEAR}
       </div>
     </div>
   )
