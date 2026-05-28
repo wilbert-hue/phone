@@ -510,13 +510,27 @@ async function processSegmentTypeAsync(
   records: DataRecord[]
 }> {
   const allPaths: Array<{ path: string[]; data?: YearData }> = []
-  
+  const pathKeySet = new Set<string>()
+  const addPath = (pathObj: { path: string[]; data?: YearData }) => {
+    if (!pathObj.data) return
+    const key = pathObj.path.join('|')
+    if (!pathKeySet.has(key)) {
+      pathKeySet.add(key)
+      allPaths.push(pathObj)
+    }
+  }
+
+  // Only iterate geographies that exist in uploaded data (avoids empty regional lookups)
+  const sourceGeographies = valueData
+    ? Object.keys(valueData)
+    : geographies.filter((g) => structureData[g])
+
   // Extract paths directly from valueData to capture ALL data nodes including aggregations
   // This ensures we get aggregations that might not be in structure data
   // Also extract from volumeData if available to get complete path coverage
   if (valueData) {
-    for (let i = 0; i < geographies.length; i++) {
-      const geography = geographies[i]
+    for (let i = 0; i < sourceGeographies.length; i++) {
+      const geography = sourceGeographies[i]
       
       if (valueData[geography]?.[segmentType]) {
         // Use extractPathsGenerator directly on valueData to get all paths with year data
@@ -529,67 +543,27 @@ async function processSegmentTypeAsync(
         // Collect all paths with data from valueData
         let count = 0
         for (const pathObj of valueDataGenerator) {
-          if (pathObj.data) {
-            // Check if path already exists (might be added from volumeData)
-            const existingIndex = allPaths.findIndex(p => 
-              p.path.length === pathObj.path.length &&
-              p.path.every((val, idx) => val === pathObj.path[idx])
-            )
-            if (existingIndex === -1) {
-              allPaths.push(pathObj)
-            } else {
-              // Merge data if path exists (in case volumeData added it first)
-              // Prefer valueData metadata (_aggregated, _level) if present
-              if (pathObj.data._aggregated !== undefined || pathObj.data._level !== undefined) {
-                allPaths[existingIndex] = pathObj
-              }
-            }
-            count++
-            if (count % 1000 === 0) {
-              await new Promise(resolve => setImmediate(resolve))
-            }
-          }
+          addPath(pathObj)
+          count++
         }
       }
       
       // Also extract from volumeData if available to ensure complete path coverage
-      // This helps with child detection when both files are uploaded
       if (volumeData && volumeData[geography]?.[segmentType]) {
         const volumeDataGenerator = extractPathsGenerator(
           volumeData[geography][segmentType],
           [geography, segmentType]
         )
         
-        let count = 0
         for (const pathObj of volumeDataGenerator) {
-          if (pathObj.data) {
-            // Check if path already exists (from valueData)
-            const existingIndex = allPaths.findIndex(p => 
-              p.path.length === pathObj.path.length &&
-              p.path.every((val, idx) => val === pathObj.path[idx])
-            )
-            if (existingIndex === -1) {
-              // Only add if not already present (valueData takes precedence)
-              allPaths.push(pathObj)
-            }
-            count++
-            if (count % 1000 === 0) {
-              await new Promise(resolve => setImmediate(resolve))
-            }
-          }
+          addPath(pathObj)
         }
-      }
-      
-      // Yield control every 5 geographies
-      if ((i + 1) % 5 === 0) {
-        await new Promise(resolve => setImmediate(resolve))
       }
     }
   } else {
     // Fallback: Extract paths from structure data if valueData is not available
-    // Then look up actual data from valueData/volumeData
-    for (let i = 0; i < geographies.length; i++) {
-      const geography = geographies[i]
+    for (let i = 0; i < sourceGeographies.length; i++) {
+      const geography = sourceGeographies[i]
       
       // Get structure from segmentation data
       if (structureData[geography]?.[segmentType]) {
@@ -1008,80 +982,16 @@ async function processSegmentTypeAsync(
       // If _level is missing but _aggregated is true, we need to infer the level
       // Also infer if _level is missing (common when uploading via dashboard builder)
       if (aggregationLevel === null || (isAggregated && aggregationLevel === null)) {
-        // Check if this path has children in the structure, value data, or other paths to determine if it's aggregated
-        // Pass allPaths and pathIndex for optimized lookup
-        const hasChildren = checkIfPathHasChildren(structureData, pathArray, valueData, volumeData, allPaths, pathIndex)
-        
-        // Debug logging for child detection
-        if (process.env.NODE_ENV === 'development' && !hasChildren && hasAggregatedFlag) {
-          console.log(`🔍 Child detection for aggregated path [${pathArray.join(' > ')}]:`, {
-            hasChildren,
-            allPathsCount: allPaths?.length || 0,
-            pathArrayLength: pathArray.length,
-            hasStructureData: !!structureData,
-            hasValueData: !!valueData
-          })
-        }
-        
-        // Calculate level based on segment path depth
-        // Level 1 = no segments (segmentPath.length = 0) - total aggregation
-        // Level 2 = 1 segment (segmentPath.length = 1) - first segment level
-        // Level 3 = 2 segments (segmentPath.length = 2) - second segment level
-        // etc.
         const calculatedLevel = segmentPath.length + 1
-        
-        // IMPORTANT: When both value and volume are uploaded, allPaths should contain all paths
-        // But if allPaths check fails, also check volumeData if available
-        let hasChildrenFinal = hasChildren
-        
-        // If _aggregated flag is explicitly true, trust it even if hasChildren check fails
-        // This handles cases where aggregations were calculated but structure check is incomplete
-        if (isAggregated && !hasChildren && pathIndex) {
-          // Double-check using path index (fast O(1) lookup)
-          const parentKey = pathArray.join('|')
-          const indexedChildren = pathIndex.get(parentKey)
-          if (indexedChildren && indexedChildren.length > 0) {
-            hasChildrenFinal = true
-          } else if (isAggregated) {
-            // If _aggregated is true but we can't find children, still trust the flag
-            // This can happen when aggregations were pre-calculated
-            hasChildrenFinal = true
-          }
-        } else if (!hasChildren && pathIndex) {
-          // Double-check using path index (fast O(1) lookup)
-          const parentKey = pathArray.join('|')
-          const indexedChildren = pathIndex.get(parentKey)
-          if (indexedChildren && indexedChildren.length > 0) {
-            hasChildrenFinal = true
-          }
-        }
-        
-        if (hasChildrenFinal || hasAggregatedFlag) {
-          // This path has children OR is marked as aggregated, so it's an aggregated record
+        const parentKey = pathArray.join('|')
+        const hasChildren = (pathIndex.get(parentKey)?.length ?? 0) > 0
+
+        if (hasChildren || hasAggregatedFlag) {
           aggregationLevel = calculatedLevel
           isAggregated = true
         } else {
-          // This is a leaf record (no children)
-          // For leaf records, set aggregation_level to their depth so they can be filtered correctly
-          // This allows leaf records to be included when filtering by their level
           aggregationLevel = calculatedLevel
           isAggregated = false
-        }
-        
-        // Debug logging for uploaded data
-        if (process.env.NODE_ENV === 'development') {
-          console.log(`📊 Inferred aggregation level for path [${pathArray.join(' > ')}]:`, {
-            segmentPath: segmentPath,
-            segmentPathLength: segmentPath.length,
-            calculatedLevel,
-            hasChildren,
-            hasChildrenFinal,
-            isAggregated,
-            aggregationLevel,
-            allPathsCount: allPaths?.length || 0,
-            dataHasAggregatedFlag: data._aggregated,
-            dataHasLevelFlag: data._level
-          })
         }
       } else if (hasAggregatedFlag && aggregationLevel === null) {
         // If _aggregated is true but _level is still null after inference, use calculated level
@@ -1306,18 +1216,28 @@ export async function processJsonDataAsync(
       }
     }
 
-    // Add regions and countries to geographies list
-    if (regionGeographies.length > 0) {
-      console.log(`Found ${regionGeographies.length} regions from "By Region":`, regionGeographies)
-      geographies = [...geographies, ...regionGeographies]
-    }
-    if (allCountries.length > 0) {
-      console.log(`Found ${allCountries.length} countries from "By Region":`, allCountries)
-      geographies = [...geographies, ...allCountries]
+    const parentGeographiesOnly = geographies.filter(
+      (g) => !regionGeographies.includes(g) && !allCountries.includes(g)
+    )
+    const isSingleCountryMarket =
+      parentGeographiesOnly.length === 1 &&
+      regionGeographies.length > 0 &&
+      allCountries.length === 0
+
+    // Multi-country: expose regions/countries in geography picker
+    // Single-country (India): keep only the parent country in geography selection
+    if (!isSingleCountryMarket) {
+      if (regionGeographies.length > 0) {
+        console.log(`Found ${regionGeographies.length} regions from "By Region":`, regionGeographies)
+        geographies = [...geographies, ...regionGeographies]
+      }
+      if (allCountries.length > 0) {
+        console.log(`Found ${allCountries.length} countries from "By Region":`, allCountries)
+        geographies = [...geographies, ...allCountries]
+      }
     }
 
     console.log(`Found ${geographies.length} total geographies:`, geographies)
-    const geographySet = new Set(geographies)
 
     // Extract segment types from segmentation data (second level keys)
     console.log('Extracting segment types from segmentation data...')
@@ -1334,11 +1254,16 @@ export async function processJsonDataAsync(
     }
     console.log(`Found ${segmentTypes.size} segment types:`, Array.from(segmentTypes))
 
-    // Remove "By Region" (and similar) from segment types - these are geography dimensions, not segments
-    segmentTypes.delete('By Region')
-    segmentTypes.delete('By State')
-    segmentTypes.delete('By Country')
-    console.log(`Segment types after removing geography types:`, Array.from(segmentTypes))
+    // Single-country markets: keep "By Region" as a segment type (regional breakdown under parent geo)
+    if (!isSingleCountryMarket) {
+      // Multi-country: "By Region" is a geography dimension, not a market segment
+      segmentTypes.delete('By Region')
+      segmentTypes.delete('By State')
+      segmentTypes.delete('By Country')
+      console.log(`Segment types after removing geography types:`, Array.from(segmentTypes))
+    } else {
+      console.log(`Single-country market detected — keeping "By Region" as segment type`)
+    }
 
     // Filter out geographies that only exist in segmentation structure but have no actual data
     // in value/volume files (e.g., "Global" when only region/country-level data exists)
@@ -1352,20 +1277,23 @@ export async function processJsonDataAsync(
 
     // Remove geographies from the list if they have no value/volume data
     // But keep them if they are regions or countries (which get data from "By Region" processing)
-    const filteredGeographies = geographies.filter(g => {
-      // Always keep regions and countries (they have data under parent geographies)
-      if (regionGeographies.includes(g) || allCountries.includes(g)) return true
-      // For top-level geographies (like "Global"), only keep if they have actual data
-      return geographiesWithData.has(g)
-    })
+    const filteredGeographies = isSingleCountryMarket
+      ? parentGeographiesOnly.filter((g) => geographiesWithData.has(g))
+      : geographies.filter((g) => {
+          if (regionGeographies.includes(g) || allCountries.includes(g)) return true
+          return geographiesWithData.has(g)
+        })
 
-    // Build geography dimension with full hierarchy
     const geographyDimension: GeographyDimension = {
-      global: filteredGeographies.filter(g => !regionGeographies.includes(g) && !allCountries.includes(g)),
-      regions: regionGeographies,
-      countries: regionToCountries,
-      all_geographies: filteredGeographies
+      global: filteredGeographies.filter(
+        (g) => !regionGeographies.includes(g) && !allCountries.includes(g)
+      ),
+      regions: isSingleCountryMarket ? [] : regionGeographies,
+      countries: isSingleCountryMarket ? {} : { ...regionToCountries },
+      all_geographies: filteredGeographies,
     }
+
+    const geographiesForProcessing = geographyDimension.all_geographies
 
     console.log(`Geography dimension built with ${geographies.length} geographies:`, geographies)
     console.log(`Regions:`, regionGeographies)
@@ -1384,7 +1312,7 @@ export async function processJsonDataAsync(
         valueData,     // Use value data for numeric values
         volumeData,    // Use volume data for volume values
         segmentType,
-        geographies,
+        geographiesForProcessing,
         allYears,
         segmentTypeIndex
       )
@@ -1395,9 +1323,9 @@ export async function processJsonDataAsync(
       await new Promise(resolve => setImmediate(resolve))
     }
 
-    // Process "By Region" data separately for geography-based records
-    // These records are NOT added to segment types but provide data for region/country geographies
-    const geoSegmentTypes = ['By Region', 'By State', 'By Country']
+    // Process "By Region" data separately for geography-based records (multi-country markets)
+    // Single-country markets process By Region in the main segment loop above
+    const geoSegmentTypes = isSingleCountryMarket ? [] : ['By Region', 'By State', 'By Country']
     for (const geoSegType of geoSegmentTypes) {
       // Check if this geo segment type exists in the structure data
       const hasGeoSegType = Object.values(structureData).some(
@@ -1410,7 +1338,7 @@ export async function processJsonDataAsync(
           valueData,
           volumeData,
           geoSegType,
-          geographies,
+          geographiesForProcessing,
           allYears,
           segmentTypeIndex
         )
@@ -1428,7 +1356,7 @@ export async function processJsonDataAsync(
           volumeData,  // Use volume data for numeric values
           null,
           segmentType,
-          geographies,
+          geographiesForProcessing,
           allYears,
           segmentTypeIndex
         )
@@ -1446,7 +1374,7 @@ export async function processJsonDataAsync(
             volumeData,
             null,
             geoSegType,
-            geographies,
+            geographiesForProcessing,
             allYears,
             segmentTypeIndex
           )
@@ -1472,7 +1400,7 @@ export async function processJsonDataAsync(
     
     // Build metadata
     const metadata: Metadata = {
-      market_name: 'Normothermic Machine Perfusion Market',
+      market_name: 'Mobile Phone Accessories Market',
       market_type: 'Market Analysis',
       industry: 'Healthcare & Pharmaceuticals',
       years: allYears,
@@ -1483,7 +1411,7 @@ export async function processJsonDataAsync(
       forecast_years: allYears.filter(y => y > historicalEndYear),
       currency: 'USD',
       value_unit: 'Million',
-      volume_unit: 'Million Units',
+      volume_unit: 'Thousand Units',
       has_value: valueRecords.length > 0,
       has_volume: volumeRecords.length > 0,
     }

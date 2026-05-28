@@ -38,7 +38,7 @@ export function GeographyMultiSelect() {
     const globalItems = geo.global || []
     const regions = geo.regions || []
     const countries = geo.countries || {}
-    const hasHierarchy = regions.length > 0
+    const hasHierarchy = regions.length > 0 || globalItems.some(g => (countries[g] || []).length > 0)
     const flatOptions = geo.all_geographies || []
 
     return { globalItems, regions, countries, hasHierarchy, flatOptions }
@@ -80,7 +80,8 @@ export function GeographyMultiSelect() {
   }
 
   const handleClearAll = () => {
-    updateFilters({ geographies: [] })
+    const defaultGeo = data?.dimensions.geographies.global?.[0]
+    updateFilters({ geographies: defaultGeo ? [defaultGeo] : [] })
   }
 
   if (!data) return null
@@ -106,18 +107,18 @@ export function GeographyMultiSelect() {
     </label>
   )
 
-  const renderRegion = (region: string) => {
-    const regionCountries = countries[region] || []
-    const isExpanded = expandedRegions.has(region)
-    const hasCountries = regionCountries.length > 0
+  const renderExpandableGroup = (parentKey: string, children: string[], indent: number = 0) => {
+    const isExpanded = expandedRegions.has(parentKey)
+    const hasChildren = children.length > 0
 
     return (
-      <div key={region}>
+      <div key={parentKey}>
         <div className="flex items-center hover:bg-blue-50">
-          {hasCountries && (
+          {hasChildren && (
             <button
-              onClick={(e) => { e.stopPropagation(); toggleRegionExpand(region) }}
+              onClick={(e) => { e.stopPropagation(); toggleRegionExpand(parentKey) }}
               className="p-1 ml-1 hover:bg-gray-200 rounded"
+              style={{ marginLeft: `${indent * 20}px` }}
             >
               {isExpanded
                 ? <ChevronDown className="h-3.5 w-3.5 text-gray-500" />
@@ -127,23 +128,28 @@ export function GeographyMultiSelect() {
           )}
           <label
             className="flex items-center py-1.5 cursor-pointer flex-1"
-            style={{ paddingLeft: hasCountries ? '2px' : '28px', paddingRight: '12px' }}
+            style={{ paddingLeft: hasChildren ? '2px' : `${12 + indent * 20}px`, paddingRight: '12px' }}
           >
             <input
               type="checkbox"
-              checked={filters.geographies.includes(region)}
-              onChange={() => handleToggle(region)}
+              checked={filters.geographies.includes(parentKey)}
+              onChange={() => handleToggle(parentKey)}
               className="mr-2 h-4 w-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
             />
-            <span className="text-sm text-black font-medium flex-1">{region}</span>
-            {filters.geographies.includes(region) && (
+            <span className={`text-sm text-black flex-1 ${indent === 0 ? 'font-medium' : ''}`}>{parentKey}</span>
+            {filters.geographies.includes(parentKey) && (
               <Check className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />
             )}
           </label>
         </div>
-        {isExpanded && regionCountries.map(country => renderCheckbox(country, 2))}
+        {isExpanded && children.map(child => renderCheckbox(child, indent + 1))}
       </div>
     )
+  }
+
+  const renderRegion = (region: string) => {
+    const regionCountries = countries[region] || []
+    return renderExpandableGroup(region, regionCountries, 0)
   }
 
   return (
@@ -203,15 +209,18 @@ export function GeographyMultiSelect() {
                 searchResults.map(geo => renderCheckbox(geo, 0))
               )
             ) : hasHierarchy ? (
-              // Hierarchical mode
+              // Hierarchical mode: parent geographies with nested regions/countries
               <>
-                {/* Global items */}
-                {globalItems.map(geo => renderCheckbox(geo, 0))}
-                {/* Divider */}
-                {globalItems.length > 0 && regions.length > 0 && (
+                {globalItems.map(geo => {
+                  const nestedChildren = countries[geo] || []
+                  if (nestedChildren.length > 0) {
+                    return renderExpandableGroup(geo, nestedChildren, 0)
+                  }
+                  return renderCheckbox(geo, 0)
+                })}
+                {regions.length > 0 && globalItems.length > 0 && (
                   <div className="border-t border-gray-200 my-1" />
                 )}
-                {/* Regions with expandable countries */}
                 {regions.map(region => renderRegion(region))}
               </>
             ) : (

@@ -18,7 +18,7 @@ interface SelectedSegmentItem {
 export function EnhancedFilterPanel() {
   const { data, filters, updateFilters } = useDashboardStore()
   const [selectedSegmentType, setSelectedSegmentType] = useState<string>(
-    filters.segmentType || (data?.dimensions?.segments ? Object.keys(data.dimensions.segments)[0] : 'By Technology')
+    filters.segmentType || (data?.dimensions?.segments ? Object.keys(data.dimensions.segments)[0] : 'By Product Type')
   )
   const [selectedSegments, setSelectedSegments] = useState<SelectedSegmentItem[]>([])
   const [currentSegmentSelection, setCurrentSegmentSelection] = useState<string>('')
@@ -250,14 +250,24 @@ export function EnhancedFilterPanel() {
   // Get all segment types
   // For volume mode, only show segment types that have actual volume records
   const allSegmentTypes = Object.keys(data.dimensions.segments)
-  const segmentTypes = filters.dataType === 'volume'
-    ? (() => {
-        const volumeRecords = data.data.volume.geography_segment_matrix
-        const volumeSegTypes = new Set(volumeRecords.map(r => r.segment_type))
-        const filtered = allSegmentTypes.filter(type => volumeSegTypes.has(type))
-        return filtered.length > 0 ? filtered : allSegmentTypes
-      })()
-    : allSegmentTypes
+  const indiaRegionalGeos = new Set([
+    ...(data.dimensions.geographies.global || []),
+    ...Object.values(data.dimensions.geographies.countries || {}).flat(),
+  ])
+  const showByRegionSegment =
+    filters.geographies.length === 0 ||
+    filters.geographies.some((g) => indiaRegionalGeos.has(g) && g === 'India')
+
+  let segmentTypes = allSegmentTypes.filter(
+    (type) => type !== 'By Region' || showByRegionSegment
+  )
+
+  if (filters.dataType === 'volume') {
+    const volumeRecords = data.data.volume.geography_segment_matrix
+    const volumeSegTypes = new Set(volumeRecords.map((r) => r.segment_type))
+    const filtered = segmentTypes.filter((type) => volumeSegTypes.has(type))
+    if (filtered.length > 0) segmentTypes = filtered
+  }
 
   return (
     <div className="bg-white rounded-lg shadow-sm p-2.5 space-y-2">

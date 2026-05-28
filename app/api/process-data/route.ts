@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { loadAndProcessJsonFiles } from '@/lib/json-processor'
+import type { ComparisonData } from '@/lib/types'
 import * as fs from 'fs/promises'
 import * as path from 'path'
 
 export const maxDuration = 300
 export const dynamic = 'force-dynamic'
+
+let cachedData: ComparisonData | null = null
+let cacheKey = ''
+// Bump to invalidate in-memory cache after geography-dimension changes
+const CACHE_VERSION = '2'
 
 export async function GET(request: NextRequest) {
   try {
@@ -56,12 +62,29 @@ export async function GET(request: NextRequest) {
       }
     }
     
+    const statParts = await Promise.all(
+      [finalValuePath, finalVolumePath, finalSegmentationPath]
+        .filter((p): p is string => !!p)
+        .map(async (p) => {
+          const s = await fs.stat(p)
+          return `${p}:${s.mtimeMs}`
+        })
+    )
+    const nextCacheKey = `${CACHE_VERSION}|${statParts.join('|')}`
+
+    if (cachedData && cacheKey === nextCacheKey) {
+      return NextResponse.json(cachedData)
+    }
+
     const comparisonData = await loadAndProcessJsonFiles(
       finalValuePath,
       finalVolumePath,
       finalSegmentationPath
     )
-    
+
+    cachedData = comparisonData
+    cacheKey = nextCacheKey
+
     return NextResponse.json(comparisonData)
   } catch (error) {
     console.error('Error processing JSON files:', error)

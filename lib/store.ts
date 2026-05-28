@@ -88,8 +88,11 @@ function getDefaultFilters(data: ComparisonData | null): FilterState {
   const baseYear = data.metadata.base_year
   const forecastYear = data.metadata.forecast_year
   
-  // Get first geography for default view
-  const firstGeography = data.dimensions.geographies.all_geographies?.[0] || ''
+  // Prefer parent country (e.g. India) over regional geographies for default view
+  const firstGeography =
+    data.dimensions.geographies.global?.[0] ||
+    data.dimensions.geographies.all_geographies?.[0] ||
+    ''
   
   // Get first few segments from the first segment type (for default view)
   const segmentDimension = data.dimensions.segments[firstSegmentType]

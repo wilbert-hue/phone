@@ -13,11 +13,10 @@ export function GlobalKPICards() {
 
     // Use current filters to determine what to show
     // Get target geography from filters - use all selected geographies or use all geographies
-    const allGeographies = data.dimensions.geographies.all_geographies || []
-    // If no geographies are selected, we'll use all geographies (empty array means no filter)
-    let selectedGeographies = filters.geographies.length > 0 
-      ? filters.geographies // Use all selected geographies
-      : [] // Empty array means we'll show data for all geographies
+    const defaultGeography = data.dimensions.geographies.global?.[0] || 'India'
+    // If no geographies are selected, default to the primary market geography (e.g. India)
+    let selectedGeographies =
+      filters.geographies.length > 0 ? filters.geographies : [defaultGeography]
     
     // Get segment type from filters (or use first segment type)
     const segmentTypes = Object.keys(data.dimensions.segments)
@@ -141,19 +140,15 @@ export function GlobalKPICards() {
     const marketSizeEndDisplay = marketSizeEnd
     const absoluteGrowthDisplay = absoluteGrowth
 
-    // Build descriptive labels
-    // Note: selectedGeographies might be empty if we fell back to showing all geographies
-    const actualSelectedGeographies = filters.geographies.length > 0 ? filters.geographies : []
     const dataTypeLabel = filters.dataType === 'value' ? 'Market Size' : 'Market Volume'
+    const marketName = data.metadata.market_name || 'India Mobile Phone Accessories Market'
+    const displayGeographies =
+      filters.geographies.length > 0 ? filters.geographies : [defaultGeography]
 
-    // Get market name from metadata, fallback to "Global Market"
-    const marketName = data.metadata.market_name || 'Global Market'
-
-    const geographyLabel = actualSelectedGeographies.length === 0
-      ? `Global ${marketName}`
-      : actualSelectedGeographies.length === 1
-      ? `${actualSelectedGeographies[0]} ${marketName}`
-      : `${actualSelectedGeographies.length} Geographies ${marketName}`
+    const geographyLabel =
+      displayGeographies.length === 1
+        ? `${displayGeographies[0]} ${marketName}`
+        : `${displayGeographies.length} Geographies ${marketName}`
     const segmentTypeLabel = targetSegmentType || 'All Segments'
 
     return {

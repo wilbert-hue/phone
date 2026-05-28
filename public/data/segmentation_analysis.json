@@ -1,62 +1,131 @@
 {
-  "Global": {
-    "By Type": {
-      "Sub-Normothermic Perfusion (20–34°C)": {},
-      "Warm or Normothermic Perfusion (35–37°C)": {}
+  "India": {
+    "By Product Type": {
+      "Audio Accessories": {
+        "TWS Earbuds": {},
+        "Neckbands": {},
+        "Over-the-Ear Headphones": {},
+        "Wired Earphones / Headphones": {},
+        "OWS (Open Wireless Stereo) Devices": {},
+        "Bluetooth Speakers": {},
+        "Headphone Adapters": {}
+      },
+      "Charging and Power Accessories": {
+        "Power Banks": {},
+        "Wall Chargers": {},
+        "Wireless Chargers (Pads and Stands)": {},
+        "Charging Docks": {},
+        "Data Cables": {},
+        "Batteries": {}
+      },
+      "Protective Accessories": {
+        "Screen Guards": {},
+        "Protective Cases": {}
+      },
+      "Mounting and Utility Accessories": {
+        "Mounts and Stands": {},
+        "Selfie Sticks": {}
+      },
+      "Anti-lost Devices": {},
+      "Other Product Types": {
+        "Gaming Accessories": {},
+        "Memory Cards": {}
+      }
     },
-    "By Organ Type": {
-      "Liver": {},
-      "Heart": {},
-      "Lung": {},
-      "Kidney": {},
-      "Others (Pancreas, Small bowel / Intestine, Composite Tissues / Limb Perfusion (emerging use cases))": {}
+    "By Price Range": {
+      "Low (Below US$ 6)": {},
+      "Medium (US$ 6 - US$ 18)": {},
+      "Premium (Above US$ 18)": {}
     },
-    "Application / Use Case": {
-      "Organ Preservation": {},
-      "Viability Assessment": {},
-      "Physiologic Transport": {},
-      "Reconditioning Marginal Organs": {},
-      "Others (Research Use / Protocol development)": {}
+    "By Condition": {
+      "Brand New (Original Packaging)": {},
+      "Refurbished": {}
     },
-    "By End User": {
-      "Hospitals & Clinics": {},
-      "Specialty Clinic/Centers": {},
-      "Transplant Centers": {},
-      "Others (Research Institutes/Centers, Organ Procurement Organizations, etc.)": {}
+    "By Device Type": {
+      "Android": {},
+      "iPhone": {}
+    },
+    "By Distribution Channel": {
+      "Online": {
+        "Company-owned Channel": {},
+        "Third-party Channel": {}
+      },
+      "Offline": {
+        "Multi-brand Store": {},
+        "Single Brand Store": {},
+        "Reseller": {}
+      }
     },
     "By Region": {
-      "North America": {
-        "U.S.": {},
-        "Canada": {}
+      "North India": {},
+      "South India": {},
+      "East India": {},
+      "West India": {}
+    },
+    "By Distribution Channel By Product Type": {
+      "Online": {
+        "Audio Accessories": {
+          "Bluetooth Speakers": {},
+          "Headphone Adapters": {},
+          "Neckbands": {},
+          "Over-the-Ear Headphones": {},
+          "OWS (Open Wireless Stereo) Devices": {},
+          "TWS Earbuds": {},
+          "Wired Earphones / Headphones": {}
+        },
+        "Charging and Power Accessories": {
+          "Batteries": {},
+          "Charging Docks": {},
+          "Data Cables": {},
+          "Power Banks": {},
+          "Wall Chargers": {},
+          "Wireless Chargers (Pads and Stands)": {}
+        },
+        "Protective Accessories": {
+          "Protective Cases": {},
+          "Screen Guards": {}
+        },
+        "Mounting and Utility Accessories": {
+          "Mounts and Stands": {},
+          "Selfie Sticks": {}
+        },
+        "Anti-lost Devices": {},
+        "Other Product Types": {
+          "Gaming Accessories": {},
+          "Memory Cards": {}
+        }
       },
-      "Europe": {
-        "U.K.": {},
-        "Germany": {},
-        "Italy": {},
-        "France": {},
-        "Spain": {},
-        "Russia": {},
-        "Rest of Europe": {}
-      },
-      "Asia Pacific": {
-        "China": {},
-        "India": {},
-        "Japan": {},
-        "South Korea": {},
-        "ASEAN": {},
-        "Australia": {},
-        "Rest of Asia Pacific": {}
-      },
-      "Latin America": {
-        "Brazil": {},
-        "Argentina": {},
-        "Mexico": {},
-        "Rest of Latin America": {}
-      },
-      "Middle East & Africa": {
-        "GCC": {},
-        "South Africa": {},
-        "Rest of Middle East & Africa": {}
+      "Offline": {
+        "Audio Accessories": {
+          "Bluetooth Speakers": {},
+          "Headphone Adapters": {},
+          "Neckbands": {},
+          "Over-the-Ear Headphones": {},
+          "OWS (Open Wireless Stereo) Devices": {},
+          "TWS Earbuds": {},
+          "Wired Earphones / Headphones": {}
+        },
+        "Charging and Power Accessories": {
+          "Batteries": {},
+          "Charging Docks": {},
+          "Data Cables": {},
+          "Power Banks": {},
+          "Wall Chargers": {},
+          "Wireless Chargers (Pads and Stands)": {}
+        },
+        "Protective Accessories": {
+          "Protective Cases": {},
+          "Screen Guards": {}
+        },
+        "Mounting and Utility Accessories": {
+          "Mounts and Stands": {},
+          "Selfie Sticks": {}
+        },
+        "Anti-lost Devices": {},
+        "Other Product Types": {
+          "Gaming Accessories": {},
+          "Memory Cards": {}
+        }
       }
     }
   }
